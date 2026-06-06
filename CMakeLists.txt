@@ -12,7 +12,7 @@ set(OpenCV_DIR "C:/opencv-4.12.0/build_mingw")  # <-- change to your path
 find_package(OpenCV REQUIRED)
 
 # Add your executable
-add_executable(vod_reviewer main.cpp)
+add_executable(vod_reviewer main.cpp) 
 
 # Link OpenCV headers and libraries
 target_include_directories(vod_reviewer PRIVATE ${OpenCV_INCLUDE_DIRS})
