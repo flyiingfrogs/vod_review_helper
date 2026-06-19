@@ -11,10 +11,10 @@ namespace fs = filesystem;
 
 int main() {
 
-    cv::dnn::Net net = cv::dnn::readNetFromONNX("baiken.onnx");
+    dnn::Net net = cv::dnn::readNetFromONNX(R"(..\best.onnx)");
 
-    string path = R"(..\testVideos\2026-02-23 20-22-09.mp4)";
-    
+    string path = R"(..\testVideos\2026-02-23 20-22-09 - Trim.mp4)";
+
     if (!fs::exists(path)) {
         cout << "ERROR: FILE DOES NOT EXIST: " << path << endl;
         return -1;
@@ -35,8 +35,16 @@ int main() {
     int frame_count = static_cast<int>(cap.get(CAP_PROP_FRAME_COUNT)); //get total frames
     double fps = cap.get(CAP_PROP_FPS); // get fps
     cout << "TOTAL FRAMES: " << frame_count << ", FPS: " <<fps<< endl;
+    
+    // before the while loop, after reading first frame or just using known video dims
+    int origW = (int)cap.get(CAP_PROP_FRAME_WIDTH);
+    int origH = (int)cap.get(CAP_PROP_FRAME_HEIGHT);
+    float r = min(640.0f / origW, 640.0f / origH);
+    int newW = (int)(origW * r);
+    int newH = (int)(origH * r);
+    int padW = (640 - newW) / 2;
+    int padH = (640 - newH) / 2;
 
-    //cvtColor(templateImg, templateImg, COLOR_BGR2GRAY);
     // going frame by frame
     while (true) {
         Mat frame;
@@ -46,21 +54,62 @@ int main() {
             break;
         }
 
-        Mat result;
+        Mat resized;
+        resize(frame, resized, Size(newW, newH));
+        Mat letterboxed(640, 640, CV_8UC3, Scalar(114, 114, 114));
+        resized.copyTo(letterboxed(Rect(padW, padH, newW, newH)));
 
-        double minVal, maxVal;
-        Point minLoc, maxLoc;
-        minMaxLoc(result, &minVal, &maxVal, &minLoc, &maxLoc);
+        Mat blob;
+        dnn::blobFromImage(letterboxed, blob, 1.0/255.0, Size(640, 640), Scalar(), true, false);
 
-        cout << "BEST MATCH CONFIDENCE: " << maxVal << endl;
+        net.setInput(blob);
+        Mat output = net.forward();
 
+        Mat raw(output.size[1], output.size[2], CV_32F, output.ptr<float>());
+        Mat detections;
+        transpose(raw, detections);
 
-        imshow("video frame", frame);
-        char key = waitKey(1);
-        if(key == 'q') {
-            break;
+        float confThreshold = 0.5f;
+        vector<Rect> boxes;
+        vector<float> confidences;
+
+        for (int i = 0; i < detections.rows; i++) {
+            float conf = detections.at<float>(i, 4);
+            if (conf < confThreshold) continue;
+
+            float cx = detections.at<float>(i, 0);
+            float cy = detections.at<float>(i, 1);
+            float w  = detections.at<float>(i, 2);
+            float h  = detections.at<float>(i, 3);
+
+            cx = (cx - padW) / r;
+            cy = (cy - padH) / r;
+            w  = w / r;
+            h  = h / r;
+
+            int x = (int)(cx - w / 2);
+            int y = (int)(cy - h / 2);
+
+            boxes.push_back(Rect(x, y, (int)w, (int)h));
+            confidences.push_back(conf);
         }
-    }
+
+        vector<int> indices;
+        dnn::NMSBoxes(boxes, confidences, 0.5f, 0.4f, indices);
+
+        for (int idx : indices) {
+            rectangle(frame, boxes[idx], Scalar(0, 255, 0), 2);
+            putText(frame, "baiken " + to_string(confidences[idx]).substr(0, 4),
+                    Point(boxes[idx].x, boxes[idx].y - 5),
+                    FONT_HERSHEY_SIMPLEX, 0.5, Scalar(0, 255, 0), 1);
+        }
+
+            imshow("video frame", frame);
+            char key = waitKey(1);
+            if(key == 'q') {
+                break;
+            }
+        }
 
     cap.release();
     destroyAllWindows();
