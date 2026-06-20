@@ -45,6 +45,11 @@ int main() {
     int padW = (640 - newW) / 2;
     int padH = (640 - newH) / 2;
 
+    // keeping track of jumps
+    bool inJump = false;
+    int jumpCount = 0;
+    int groundY = -1;
+
     // going frame by frame
     while (true) {
         Mat frame;
@@ -69,7 +74,7 @@ int main() {
         Mat detections;
         transpose(raw, detections);
 
-        float confThreshold = 0.5f;
+        float confThreshold = 0.9f;
         vector<Rect> boxes;
         vector<float> confidences;
 
@@ -104,12 +109,45 @@ int main() {
                     FONT_HERSHEY_SIMPLEX, 0.5, Scalar(0, 255, 0), 1);
         }
 
-            imshow("video frame", frame);
-            char key = waitKey(1);
-            if(key == 'q') {
-                break;
+        Rect bestBox;
+        bool hasDetection = false;
+        if (!indices.empty()) {
+            bestBox = boxes[indices[0]];
+            hasDetection = true;
+            int currentY = bestBox.y;
+            if (groundY == -1) {
+                groundY = currentY;
             }
+
+            int threshold = 30; //subject to change
+
+            if (!inJump && (groundY - currentY) > threshold) {
+                inJump = true;
+                jumpCount++;
+                cout << "JUMP DETECTED! TOTAL: " << jumpCount
+                    << " | Confidence: " << confidences[indices[0]] << endl;
+            }
+
+            if (inJump && currentY >= groundY - 5) {
+                inJump = false;
+            }
+
         }
+
+        putText(frame, "Jumps: " + to_string(jumpCount), Point(20, 40),
+                FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0,255,255), 2);
+            
+        if (inJump && hasDetection) {
+            putText(frame, "JUMP", Point(bestBox.x, bestBox.y - 20),
+                    FONT_HERSHEY_SIMPLEX, 0.7, Scalar(0,0,255), 2);
+        }
+
+        imshow("video frame", frame);
+        char key = waitKey(1);
+        if(key == 'q') {
+            break;
+        }
+    }
 
     cap.release();
     destroyAllWindows();
